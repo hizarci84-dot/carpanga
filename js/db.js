@@ -40,6 +40,14 @@
         }
     }
 
+    function withTimeout(promise, ms, message) {
+        let timerId;
+        const timeoutPromise = new Promise((_, reject) => {
+            timerId = setTimeout(() => reject(new Error(message || 'İstek zaman aşımına uğradı.')), ms);
+        });
+        return Promise.race([promise, timeoutPromise]).finally(() => clearTimeout(timerId));
+    }
+
     function sha256Hex(input) {
         const msg = unescape(encodeURIComponent(String(input)));
         const words = [];
@@ -276,8 +284,14 @@
 
             this.initPromise = (async () => {
                 try {
-                    const appMod = await import('https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js');
-                    const fsMod = await import('https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js');
+                    const [appMod, fsMod] = await withTimeout(
+                        Promise.all([
+                            import('https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js'),
+                            import('https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-lite.js')
+                        ]),
+                        8000,
+                        'Firebase SDK zaman aşımı'
+                    );
                     const appName = `carpanga_${cfg.projectId}`;
                     const existing = appMod.getApps().find(a => a.name === appName);
                     this.firebaseApp = existing || appMod.initializeApp(cfg, appName);
@@ -288,6 +302,7 @@
                     return true;
                 } catch (err) {
                     this.cloudConnected = false;
+                    this.initPromise = null;
                     this.lastError = err && err.message ? err.message : String(err);
                     return false;
                 }
@@ -305,7 +320,7 @@
             try {
                 const { collection, getDocs, query, limit } = this.fsModule;
                 const q = query(collection(this.firestore, COLLECTION_NAME), limit(1));
-                await getDocs(q);
+                await withTimeout(getDocs(q), 6500, 'Firestore bağlantı testi zaman aşımı');
                 return { ok: true };
             } catch (err) {
                 this.cloudConnected = false;
@@ -378,11 +393,15 @@
             if (ready) {
                 try {
                     const { doc, setDoc, serverTimestamp } = this.fsModule;
-                    await setDoc(doc(this.firestore, COLLECTION_NAME, record.id), {
-                        ...record,
-                        synced: true,
-                        serverCreatedAt: serverTimestamp()
-                    });
+                    await withTimeout(
+                        setDoc(doc(this.firestore, COLLECTION_NAME, record.id), {
+                            ...record,
+                            synced: true,
+                            serverCreatedAt: serverTimestamp()
+                        }),
+                        7000,
+                        'Firestore kayıt zaman aşımı'
+                    );
                     record.synced = true;
                     // Update synced flag locally
                     const refreshed = this.getLocalMatches().map(m => m.id === record.id ? { ...m, synced: true } : m);
@@ -417,11 +436,15 @@
 
             for (const rec of pending) {
                 try {
-                    await setDoc(doc(this.firestore, COLLECTION_NAME, rec.id), {
-                        ...rec,
-                        synced: true,
-                        serverCreatedAt: serverTimestamp()
-                    });
+                    await withTimeout(
+                        setDoc(doc(this.firestore, COLLECTION_NAME, rec.id), {
+                            ...rec,
+                            synced: true,
+                            serverCreatedAt: serverTimestamp()
+                        }),
+                        6500,
+                        'Firestore senkronizasyon zaman aşımı'
+                    );
                     syncedCount++;
                 } catch (_) {
                     stillPending.push(rec);
@@ -451,7 +474,7 @@
                     await this.syncPending();
                     const { collection, getDocs, query, orderBy, limit } = this.fsModule;
                     const q = query(collection(this.firestore, COLLECTION_NAME), orderBy('createdAtMs', 'desc'), limit(500));
-                    const snap = await getDocs(q);
+                    const snap = await withTimeout(getDocs(q), 7000, 'Firestore veri okuma zaman aşımı');
                     snap.forEach(d => {
                         const data = d.data();
                         if (data && data.id) {

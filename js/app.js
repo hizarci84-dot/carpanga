@@ -135,7 +135,7 @@
         dom.cfgStatusText.textContent = online ? t('cfg_status_connected') : t('cfg_status_offline');
     }
 
-    function switchView(viewName) {
+    function switchView(viewName, skipStatsRefresh = false) {
         state.view = viewName;
         dom.viewMenu.classList.toggle('active', viewName === 'menu');
         dom.viewGame.classList.toggle('active', viewName === 'game');
@@ -148,7 +148,9 @@
 
         if (!inGame) {
             clearTimers();
-            refreshMenuStats();
+            if (!skipStatsRefresh) {
+                refreshMenuStats();
+            }
         }
     }
 
@@ -198,8 +200,7 @@
     }
 
     // ==================== MENU STATS ====================
-    async function refreshMenuStats() {
-        const { matches } = await DB.fetchAllMatches();
+    function renderMenuStatsFromMatches(matches) {
         state.cachedMatches = matches;
         updateDbStatusUI();
 
@@ -226,6 +227,11 @@
                 </div>
             `).join('');
         }
+    }
+
+    async function refreshMenuStats() {
+        const { matches } = await DB.fetchAllMatches();
+        renderMenuStatsFromMatches(matches);
     }
 
     // ==================== SETUP MODAL ====================
@@ -1755,6 +1761,12 @@
         });
     }
 
+    function registerServiceWorker() {
+        if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator && window.location && window.location.protocol.startsWith('http')) {
+            navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).catch(() => {});
+        }
+    }
+
     async function init() {
         cacheDom();
         state.touchKb = new TouchKeyboard(dom.touchKeyboardContainer);
@@ -1762,8 +1774,9 @@
         state.teacherTouchKb = new TouchKeyboard(dom.teacherTouchKeyboardContainer);
         bindEvents();
         applyTranslations();
-        switchView('menu');
-        await DB.initCloud();
+        switchView('menu', true);
+        renderMenuStatsFromMatches(DB.getLocalMatches());
+        registerServiceWorker();
         await refreshMenuStats();
     }
 

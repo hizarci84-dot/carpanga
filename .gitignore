@@ -1,5 +1,6 @@
-# Keep original Windows Unity archive local unless explicitly wanted
+# Keep original Windows Unity archive & standalone web export archive local
 carpanga.zip
+carpanga-saf.zip
 node_modules/
 .firebase/
 firebase-debug.log
